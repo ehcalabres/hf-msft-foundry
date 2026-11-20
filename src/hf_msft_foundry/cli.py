@@ -1,6 +1,7 @@
 import argparse
 import json
 import logging
+import math
 import sys
 from dataclasses import asdict, is_dataclass
 from typing import Any
@@ -8,7 +9,9 @@ from typing import Any
 from azure.core.exceptions import ClientAuthenticationError
 
 from hf_msft_foundry.client import Foundry
+from hf_msft_foundry.deploy_code import deployment_code
 from hf_msft_foundry.errors import FoundryError
+from hf_msft_foundry.pricing import project_cost
 
 logger = logging.getLogger("hf_msft_foundry")
 
@@ -66,13 +69,37 @@ def emit(args: argparse.Namespace, data: Any, columns: list[str] | None = None, 
         sys.stdout.write(render(data, columns) + "\n")
 
 
+def emit_templates(args: argparse.Namespace, foundry: Foundry) -> None:
+    if args.instances is not None and args.instances < 1:
+        raise ValueError("--instances must be a positive integer")
+    if args.hours is not None and (not math.isfinite(args.hours) or args.hours <= 0):
+        raise ValueError("--hours must be finite and greater than zero")
+
+    model = foundry.registry.model(args.model_id, args.version)
+    rows = serialize(foundry.registry.templates(model, foundry.prices))
+    projections = {}
+    if args.instances is not None:
+        projections["deployment_price_per_hour"] = 1.0
+    if args.hours is not None:
+        projections["estimated_cost"] = args.hours
+    instances = args.instances if args.instances is not None else 1
+    for row in rows:
+        for column, hours in projections.items():
+            row[column] = project_cost(row["price_per_hour"], instances, hours)
+
+    emit(args, rows, [*TEMPLATE_COLUMNS, *projections], empty=f"{args.model_id} has no deployment templates")
+
+
 def run(args: argparse.Namespace) -> None:
     foundry = Foundry(subscription_id=args.subscription_id, account_name=args.account)
-    if args.command == "models" and args.model_id is not None and args.search:
-        raise ValueError("Use either a model ID or --search, not both")
     action = getattr(args, "action", None)
-    if args.command == "models" and args.model_id is not None:
-        action = action or "info"
+    if args.command == "models":
+        if args.model_id is not None and args.search:
+            raise ValueError("Use either a model ID or --search, not both")
+        if args.model_id is not None:
+            action = action or "info"
+        if (args.instances is not None or args.hours is not None) and action != "deployment-templates":
+            raise ValueError("--instances and --hours require models <model> deployment-templates")
     match args.command, action:
         case "models", None if args.model_id is None:
             scope = f"match '{args.search}'" if args.search else "are available"
@@ -81,9 +108,17 @@ def run(args: argparse.Namespace) -> None:
         case "models", "info":
             emit(args, foundry.registry.model(args.model_id, args.version))
         case "models", "deployment-templates":
-            model = foundry.registry.model(args.model_id, args.version)
-            empty = f"{args.model_id} has no deployment templates"
-            emit(args, foundry.registry.templates(model, foundry.prices), TEMPLATE_COLUMNS, empty)
+            emit_templates(args, foundry)
+        case "deploy", _ if args.dry_run or args.print_code:
+            plan = foundry.plan_deployment(
+                args.model_id, args.deployment_template, args.name, args.instances, args.version
+            )
+            output = (
+                deployment_code(plan, wait=not args.no_wait)
+                if args.print_code
+                else json.dumps({"method": "PUT", **asdict(plan)}, indent=2) + "\n"
+            )
+            sys.stdout.write(output)
         case "deploy", _:
             deployment = foundry.deploy(
                 args.model_id, args.deployment_template, args.name, args.instances, args.version
@@ -149,6 +184,8 @@ def parser() -> argparse.ArgumentParser:
     models.add_argument("action", nargs="?", choices=["info", "deployment-templates"], help="Defaults to info")
     models.add_argument("--search", help="Filter the models by name, e.g. 'gemma 4'")
     models.add_argument("--version", help="Model version, defaults to the latest")
+    models.add_argument("--instances", type=int, help="Number of instances for deployment-templates cost projection")
+    models.add_argument("--hours", type=float, help="Runtime hours for deployment-templates cost projection")
 
     deploy = commands.add_parser("deploy", parents=[common], help="Deploy a model")
     deploy.add_argument("model_id", help="Hub ID, e.g. google/gemma-4-31B-it")
@@ -165,6 +202,11 @@ def parser() -> argparse.ArgumentParser:
     )
     deploy.add_argument("--instances", type=int, default=1, help="Number of instances")
     deploy.add_argument("--no-wait", action="store_true", help="Return without waiting for the deployment")
+    preview = deploy.add_mutually_exclusive_group()
+    preview.add_argument("--dry-run", action="store_true", help="Print the Azure request as JSON without deploying")
+    preview.add_argument(
+        "--print-code", action="store_true", help="Print a standalone Python script without deploying"
+    )
 
     deployments = group("deployments", "Manage the deployments")
     deployments.add_parser("list", parents=[common], help="List the deployments")

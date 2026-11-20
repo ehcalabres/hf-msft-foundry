@@ -1,3 +1,4 @@
+import math
 from functools import cached_property
 
 import requests
@@ -36,3 +37,15 @@ class Prices:
         except requests.RequestException:
             return None
         return round(price * accelerator_count * instances, 2) if price is not None else None
+
+
+def project_cost(price: float | None, instances: int, hours: float) -> float | None:
+    if price is None:
+        return None
+    try:
+        total = price * instances * hours
+    except OverflowError as error:
+        raise ValueError("Projected compute cost is too large") from error
+    if not math.isfinite(total):
+        raise ValueError("Projected compute cost is too large")
+    return round(total, 2)

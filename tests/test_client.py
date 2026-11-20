@@ -1,14 +1,17 @@
 import json
 from collections.abc import Callable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 import requests
+from azure import identity
 from azure.core.credentials import AccessToken
 from requests.adapters import BaseAdapter
 
+from hf_msft_foundry import cli
 from hf_msft_foundry.client import Foundry
 from hf_msft_foundry.deployments import default_deployment_name
 from hf_msft_foundry.errors import AzureRequestError, DeploymentFailedError, NotFoundError
@@ -389,3 +392,67 @@ def test_azure_error_message(foundry: Foundry, arm: FakeArm) -> None:
     arm.failure = Resp(409, {"error": {"code": "RequestConflict", "message": "Deployment is being created"}})
     with pytest.raises(AzureRequestError, match="409: RequestConflict: Deployment is being created"):
         foundry.deployments.all()
+
+
+def test_dry_run_matches_deploy_request(
+    foundry: Foundry, arm: FakeArm, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "Foundry", lambda **_: foundry)
+    args = [
+        "deploy",
+        "google/gemma-4-31B-it",
+        "--template",
+        "256k-nvidia-2xh100",
+        "--name",
+        "gemma",
+        "--instances",
+        "2",
+    ]
+    cli.run(cli.parser().parse_args([*args, "--dry-run"]))
+    plan = json.loads(capsys.readouterr().out)
+
+    assert arm.created == []
+    assert plan["method"] == "PUT"
+    assert plan["url"] == f"https://management.azure.com{ACCOUNT_ID}/managedComputeDeployments/gemma"
+    assert plan["api_version"] == foundry.deployments.params["api-version"]
+    cli.run(cli.parser().parse_args([*args, "--no-wait"]))
+    assert arm.created == [plan["body"]]
+
+
+def test_print_code_runs_without_foundry_package(
+    foundry: Foundry, arm: FakeArm, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "Foundry", lambda **_: foundry)
+    args = ["deploy", "google/gemma-4-31B-it", "--name", "gemma", "--instances", "2"]
+    cli.run(cli.parser().parse_args([*args, "--dry-run"]))
+    plan = json.loads(capsys.readouterr().out)
+    cli.run(cli.parser().parse_args([*args, "--print-code"]))
+    script = capsys.readouterr().out
+
+    assert arm.created == []
+    assert "hf_msft_foundry" not in script
+    monkeypatch.setattr(identity, "DefaultAzureCredential", lambda **_: nullcontext(foundry.azure.credential))
+    session = foundry.azure.session
+    monkeypatch.setattr(requests, "Session", lambda: session)
+    exec(compile(script, "deploy.py", "exec"), {"__name__": "__main__"})
+    result = json.loads(capsys.readouterr().out)
+
+    assert arm.created == [plan["body"]]
+    assert result["properties"]["provisioningState"] == "Succeeded"
+
+
+def test_template_cost_projection(
+    foundry: Foundry, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "Foundry", lambda **_: foundry)
+    monkeypatch.setattr(foundry.prices, "per_accelerator_hour", {"H200_141GB": 9.1})
+    args = ["models", "google/gemma-4-31B-it", "deployment-templates", "-o", "json"]
+    cli.run(cli.parser().parse_args(args))
+    baseline = json.loads(capsys.readouterr().out)
+
+    cli.run(cli.parser().parse_args([*args, "--instances", "2", "--hours", "24"]))
+    projected = json.loads(capsys.readouterr().out)
+    assert projected == [
+        {**baseline[0], "deployment_price_per_hour": 18.2, "estimated_cost": 436.8},
+        {**baseline[1], "deployment_price_per_hour": None, "estimated_cost": None},
+    ]

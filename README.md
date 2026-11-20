@@ -88,12 +88,35 @@ hf msft-foundry deployments delete google--gemma-4-26b-a4b-it--5083872 --wait
 | Command | Description |
 |---|---|
 | `models [<model> [info\|deployment-templates]] [--search] [--version]` | List models, show one, or list its deployment templates |
-| `deploy <model> [--deployment-template] [--name] [--instances] [--version] [--no-wait]` | Deploy a model |
+| `deploy <model> [--deployment-template] [--name] [--instances] [--version] [--no-wait] [--dry-run\|--print-code]` | Deploy or preview a model |
 | `deployments {list,status,wait,scale,delete}` | Manage the deployments |
 | `accounts {list,info,keys,create}` | Manage the Microsoft Foundry resources |
 | `capacity` / `quota` | Show the available accelerators and the managed compute quota |
 
 All commands accept `-o json` for machine-readable output, including errors.
+
+## Preview a deployment and compare costs
+
+Use `--dry-run` to print the Azure request as JSON, or `--print-code` to export
+a standalone Python script. Both resolve the model, template, and account
+without creating Azure resources. The script uses `azure-identity` and
+`requests` and waits for the deployment by default. Pass `--no-wait` when
+exporting to return after submission.
+
+```bash
+hf msft-foundry deploy google/gemma-4-26B-A4B-it --name gemma --dry-run
+hf msft-foundry deploy google/gemma-4-26B-A4B-it --name gemma --print-code > deploy.py
+```
+
+The template list includes the accelerator layout, context limit, and Azure
+retail price per instance-hour. Add `--instances` to see the hourly price for
+all instances and `--hours` to project the total compute cost using the
+listed price per instance-hour.
+Unpriced templates show a blank cost in the table and `null` in JSON.
+
+```bash
+hf msft-foundry models google/gemma-4-26B-A4B-it deployment-templates --instances 2 --hours 24
+```
 
 ## Agents
 
