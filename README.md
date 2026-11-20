@@ -118,6 +118,17 @@ Unpriced templates show a blank cost in the table and `null` in JSON.
 hf msft-foundry models google/gemma-4-26B-A4B-it deployment-templates --instances 2 --hours 24
 ```
 
+## Inspect deployment templates
+
+Add `--details` to show the full published template configuration, including
+the runtime environment ID, environment variables, and accelerator mappings.
+With `-o json`, each template includes the configuration under `config`.
+
+```bash
+hf msft-foundry models google/gemma-4-26B-A4B-it deployment-templates --details -o json \
+  | jq '.[] | select(.default) | .config'
+```
+
 ## Agents
 
 The [`hf-msft-foundry` skill](https://github.com/alvarobartt/hf-msft-foundry/blob/main/skills/hf-msft-foundry/SKILL.md) teaches agents how to find, deploy, use and delete models on Microsoft Foundry with `hf-msft-foundry`.

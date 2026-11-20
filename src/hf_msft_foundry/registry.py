@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from functools import cached_property
+from typing import Any
 
 from hf_msft_foundry.azure import AzureClient
 from hf_msft_foundry.errors import NotFoundError
@@ -54,6 +55,11 @@ class Template:
     @property
     def uri(self) -> str:
         return f"azureml://registries/{REGISTRY}/deploymenttemplates/{self.name}/labels/latest"
+
+
+@dataclass
+class TemplateDetails(Template):
+    config: dict[str, Any] = field(kw_only=True)
 
 
 class Registry:
@@ -116,7 +122,7 @@ class Registry:
             templates=[template_name(t["assetId"]) for t in properties.get("allowedDeploymentTemplates") or []],
         )
 
-    def template(self, name: str) -> Template:
+    def template(self, name: str, *, details: bool = False) -> Template:
         url = f"{REGISTRY_HOST}/genericasset/v2.0{self.path}/deploymenttemplates"
         params = {"api-version": TEMPLATES_API_VERSION, "listViewType": "ActiveOnly", "name": name}
         versions = [item["properties"] for item in self.azure.request("GET", url, params=params).get("value", [])]
@@ -125,7 +131,7 @@ class Registry:
             raise NotFoundError(f"Deployment template '{name}' has no version labelled as latest")
         accelerator = (latest.get("acceleratorMaps") or [{}])[0]
         env = latest.get("environmentVariables") or {}
-        return Template(
+        summary = Template(
             name=name,
             version=latest["version"],
             description=latest.get("displayName"),
@@ -134,9 +140,10 @@ class Registry:
             max_model_len=next((v for k, v in env.items() if k.endswith("MAX_MODEL_LEN")), None),
             environment=latest.get("environmentId", "").split("/environments/", 1)[-1].split("/", 1)[0],
         )
+        return TemplateDetails(**vars(summary), config=latest) if details else summary
 
-    def templates(self, model: Model, prices: Prices | None = None) -> list[Template]:
-        templates = [self.template(name) for name in model.templates]
+    def templates(self, model: Model, prices: Prices | None = None, *, details: bool = False) -> list[Template]:
+        templates = [self.template(name, details=details) for name in model.templates]
         for template in templates:
             template.default = template.name == model.default_template
             if prices:

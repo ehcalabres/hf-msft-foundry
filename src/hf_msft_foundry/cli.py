@@ -76,7 +76,7 @@ def emit_templates(args: argparse.Namespace, foundry: Foundry) -> None:
         raise ValueError("--hours must be finite and greater than zero")
 
     model = foundry.registry.model(args.model_id, args.version)
-    rows = serialize(foundry.registry.templates(model, foundry.prices))
+    rows = serialize(foundry.registry.templates(model, foundry.prices, details=args.details))
     projections = {}
     if args.instances is not None:
         projections["deployment_price_per_hour"] = 1.0
@@ -88,6 +88,9 @@ def emit_templates(args: argparse.Namespace, foundry: Foundry) -> None:
             row[column] = project_cost(row["price_per_hour"], instances, hours)
 
     emit(args, rows, [*TEMPLATE_COLUMNS, *projections], empty=f"{args.model_id} has no deployment templates")
+    if args.details and args.output == "table":
+        for row in rows:
+            sys.stdout.write(f"\n{row['name']}\n{json.dumps(row['config'], indent=2)}\n")
 
 
 def run(args: argparse.Namespace) -> None:
@@ -98,6 +101,8 @@ def run(args: argparse.Namespace) -> None:
             raise ValueError("Use either a model ID or --search, not both")
         if args.model_id is not None:
             action = action or "info"
+        if args.details and action != "deployment-templates":
+            raise ValueError("--details requires models <model> deployment-templates")
         if (args.instances is not None or args.hours is not None) and action != "deployment-templates":
             raise ValueError("--instances and --hours require models <model> deployment-templates")
     match args.command, action:
@@ -186,6 +191,9 @@ def parser() -> argparse.ArgumentParser:
     models.add_argument("--version", help="Model version, defaults to the latest")
     models.add_argument("--instances", type=int, help="Number of instances for deployment-templates cost projection")
     models.add_argument("--hours", type=float, help="Runtime hours for deployment-templates cost projection")
+    models.add_argument(
+        "--details", action="store_true", help="Include the full published configuration for deployment templates"
+    )
 
     deploy = commands.add_parser("deploy", parents=[common], help="Deploy a model")
     deploy.add_argument("model_id", help="Hub ID, e.g. google/gemma-4-31B-it")

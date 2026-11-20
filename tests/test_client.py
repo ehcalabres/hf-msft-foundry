@@ -83,7 +83,11 @@ def template(name: str, accelerator: str, count: int, labels: list[str]) -> dict
             "displayName": name,
             "labels": labels,
             "acceleratorMaps": [{"acceleratorType": accelerator, "numberOfAcceleratorsPerModelInstance": count}],
-            "environmentVariables": {"AZ_VLLM_MAX_MODEL_LEN": "262144"},
+            "environmentVariables": {
+                "AZ_VLLM_MAX_MODEL_LEN": "262144",
+                "AZ_VLLM_TOOL_CALL_PARSER": "gemma4",
+                "AZ_VLLM_REASONING_PARSER": "gemma4",
+            },
             "environmentId": "azureml://registries/azure-huggingface/environments/hf-vllm-v0-33-0-nvidia/versions/2",
         }
     }
@@ -456,3 +460,29 @@ def test_template_cost_projection(
         {**baseline[0], "deployment_price_per_hour": 18.2, "estimated_cost": 436.8},
         {**baseline[1], "deployment_price_per_hour": None, "estimated_cost": None},
     ]
+
+
+def test_template_details(
+    foundry: Foundry, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "Foundry", lambda **_: foundry)
+    args = ["models", "google/gemma-4-31B-it", "deployment-templates"]
+    cli.run(cli.parser().parse_args([*args, "-o", "json"]))
+    baseline = json.loads(capsys.readouterr().out)
+    assert all("config" not in row for row in baseline)
+
+    cli.run(cli.parser().parse_args([*args, "--details", "-o", "json"]))
+    default_config, alternate_config = [
+        template(row["name"], row["accelerator_type"], row["accelerator_count"], ["latest"])["properties"]
+        for row in baseline
+    ]
+    assert json.loads(capsys.readouterr().out) == [
+        {**baseline[0], "config": default_config},
+        {**baseline[1], "config": alternate_config},
+    ]
+
+    cli.run(cli.parser().parse_args([*args, "--details"]))
+    result = capsys.readouterr().out
+    assert "PRICE_PER_HOUR" in result
+    assert json.dumps(default_config, indent=2) in result
+    assert json.dumps(alternate_config, indent=2) in result
