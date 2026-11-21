@@ -120,13 +120,15 @@ hf msft-foundry models google/gemma-4-26B-A4B-it deployment-templates --instance
 
 ## Inspect deployment templates
 
-Add `--details` to show the full published template configuration, including
+Add `--details` to expand the default template below the summary table. Pass
+a template name or suffix to expand a different one. The configuration includes
 the runtime environment ID, environment variables, and accelerator mappings.
-With `-o json`, each template includes the configuration under `config`.
+With `-o json`, the selected template includes a nested `config` field.
 
 ```bash
-hf msft-foundry models google/gemma-4-26B-A4B-it deployment-templates --details -o json \
-  | jq '.[] | select(.default) | .config'
+hf msft-foundry models google/gemma-4-26B-A4B-it deployment-templates --details
+hf msft-foundry models google/gemma-4-26B-A4B-it deployment-templates --details 256k-nvidia-h100 -o json \
+  | jq '.[] | .config // empty'
 ```
 
 ## Agents

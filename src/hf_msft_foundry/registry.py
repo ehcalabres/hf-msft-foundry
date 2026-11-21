@@ -142,8 +142,13 @@ class Registry:
         )
         return TemplateDetails(**vars(summary), config=latest) if details else summary
 
-    def templates(self, model: Model, prices: Prices | None = None, *, details: bool = False) -> list[Template]:
-        templates = [self.template(name, details=details) for name in model.templates]
+    def templates(
+        self, model: Model, prices: Prices | None = None, *, details_for: str | None = None
+    ) -> list[Template]:
+        names = model.templates
+        if details_for is not None and details_for not in names:
+            names = [*names, details_for]
+        templates = [self.template(name, details=(name == details_for)) for name in names]
         for template in templates:
             template.default = template.name == model.default_template
             if prices:
@@ -155,6 +160,9 @@ class Registry:
             if model.default_template is None:
                 raise ValueError(f"{model.name} has no default deployment template, pass --deployment-template")
             return self.template(model.default_template)
+        return self.template(self.resolve_template_name(model, value))
+
+    def resolve_template_name(self, model: Model, value: str) -> str:
         name = template_name(value) if "/deploymenttemplates/" in value else value.lower()
         matches = [t for t in model.templates if t == name or t == f"{model.name.replace('.', '-')}--{name}"]
         if not matches:
@@ -162,4 +170,4 @@ class Registry:
         if len(matches) != 1:
             options = ", ".join(model.templates)
             raise ValueError(f"Deployment template '{value}' is not available for {model.name}, use one of: {options}")
-        return self.template(matches[0])
+        return matches[0]

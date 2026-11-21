@@ -478,6 +478,12 @@ def test_template_details(
     ]
     assert json.loads(capsys.readouterr().out) == [
         {**baseline[0], "config": default_config},
+        baseline[1],
+    ]
+
+    cli.run(cli.parser().parse_args([*args, "--details", "256k-nvidia-2xh100", "-o", "json"]))
+    assert json.loads(capsys.readouterr().out) == [
+        baseline[0],
         {**baseline[1], "config": alternate_config},
     ]
 
@@ -485,4 +491,4 @@ def test_template_details(
     result = capsys.readouterr().out
     assert "PRICE_PER_HOUR" in result
     assert json.dumps(default_config, indent=2) in result
-    assert json.dumps(alternate_config, indent=2) in result
+    assert json.dumps(alternate_config, indent=2) not in result
