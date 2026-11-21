@@ -143,12 +143,13 @@ class Registry:
         return TemplateDetails(**vars(summary), config=latest) if details else summary
 
     def templates(
-        self, model: Model, prices: Prices | None = None, *, details_for: str | None = None
+        self, model: Model, prices: Prices | None = None, *, selected: str | None = None, details: bool = False
     ) -> list[Template]:
-        names = model.templates
-        if details_for is not None and details_for not in names:
-            names = [*names, details_for]
-        templates = [self.template(name, details=(name == details_for)) for name in names]
+        if selected is None:
+            templates = [self.template(name) for name in model.templates]
+        else:
+            name = self.resolve_template_name(model, selected)
+            templates = [self.template(name, details=details)]
         for template in templates:
             template.default = template.name == model.default_template
             if prices:

@@ -118,17 +118,16 @@ Unpriced templates show a blank cost in the table and `null` in JSON.
 hf msft-foundry models google/gemma-4-26B-A4B-it deployment-templates --instances 2 --hours 24
 ```
 
-## Inspect deployment templates
+## Inspect a deployment template
 
-Add `--details` to expand the default template below the summary table. Pass
-a template name or suffix to expand a different one. The configuration includes
-the runtime environment ID, environment variables, and accelerator mappings.
-With `-o json`, the selected template includes a nested `config` field.
+Use `--template NAME` (or a suffix) to show a single template. Add `--inspect`
+to see its published configuration, including the runtime environment ID,
+environment variables, and accelerator mappings. With `-o json` the
+configuration is nested under `config`.
 
 ```bash
-hf msft-foundry models google/gemma-4-26B-A4B-it deployment-templates --details
-hf msft-foundry models google/gemma-4-26B-A4B-it deployment-templates --details 256k-nvidia-h100 -o json \
-  | jq '.[] | .config // empty'
+hf msft-foundry models google/gemma-4-26B-A4B-it deployment-templates \
+  --template 256k-nvidia-h100 --inspect
 ```
 
 ## Agents

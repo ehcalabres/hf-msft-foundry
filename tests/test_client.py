@@ -462,33 +462,30 @@ def test_template_cost_projection(
     ]
 
 
-def test_template_details(
+def test_inspect_selected_template(
     foundry: Foundry, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(cli, "Foundry", lambda **_: foundry)
     args = ["models", "google/gemma-4-31B-it", "deployment-templates"]
     cli.run(cli.parser().parse_args([*args, "-o", "json"]))
     baseline = json.loads(capsys.readouterr().out)
+    assert len(baseline) == 2
     assert all("config" not in row for row in baseline)
 
-    cli.run(cli.parser().parse_args([*args, "--details", "-o", "json"]))
-    default_config, alternate_config = [
-        template(row["name"], row["accelerator_type"], row["accelerator_count"], ["latest"])["properties"]
-        for row in baseline
-    ]
-    assert json.loads(capsys.readouterr().out) == [
-        {**baseline[0], "config": default_config},
-        baseline[1],
-    ]
+    with pytest.raises(ValueError, match="--inspect requires --template"):
+        cli.run(cli.parser().parse_args([*args, "--inspect"]))
 
-    cli.run(cli.parser().parse_args([*args, "--details", "256k-nvidia-2xh100", "-o", "json"]))
-    assert json.loads(capsys.readouterr().out) == [
-        baseline[0],
-        {**baseline[1], "config": alternate_config},
-    ]
+    selected = [*args, "--template", "256k-nvidia-2xh100"]
+    cli.run(cli.parser().parse_args([*selected, "-o", "json"]))
+    row = baseline[1]
+    assert json.loads(capsys.readouterr().out) == [row]
 
-    cli.run(cli.parser().parse_args([*args, "--details"]))
+    config = template(row["name"], row["accelerator_type"], row["accelerator_count"], ["latest"])["properties"]
+    cli.run(cli.parser().parse_args([*selected, "--inspect", "-o", "json"]))
+    assert json.loads(capsys.readouterr().out) == [{**row, "config": config}]
+
+    cli.run(cli.parser().parse_args([*selected, "--inspect"]))
     result = capsys.readouterr().out
     assert "PRICE_PER_HOUR" in result
-    assert json.dumps(default_config, indent=2) in result
-    assert json.dumps(alternate_config, indent=2) not in result
+    assert json.dumps(config, indent=2) in result
+    assert baseline[0]["name"] not in result
