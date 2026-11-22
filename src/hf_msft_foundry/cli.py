@@ -11,6 +11,7 @@ from azure.core.exceptions import ClientAuthenticationError
 from hf_msft_foundry.client import Foundry
 from hf_msft_foundry.deploy_code import deployment_code
 from hf_msft_foundry.errors import FoundryError
+from hf_msft_foundry.harnesses import HARNESSES, launch
 from hf_msft_foundry.pricing import project_cost
 
 logger = logging.getLogger("hf_msft_foundry")
@@ -95,13 +96,16 @@ def emit_templates(args: argparse.Namespace, foundry: Foundry) -> None:
         sys.stdout.write(f"\n{row['name']}\n{json.dumps(row['config'], indent=2)}\n")
 
 
-def run(args: argparse.Namespace) -> None:
+def run(args: argparse.Namespace) -> int | None:
     foundry = Foundry(subscription_id=args.subscription_id, account_name=args.account)
     action = getattr(args, "action", None)
+    model_id = getattr(args, "model_id", None)
     if args.command == "models":
-        if args.model_id is not None and args.search:
-            raise ValueError("Use either a model ID or --search, not both")
-        if args.model_id is not None:
+        if model_id == "list" and action is None:
+            model_id = None
+        if model_id is not None:
+            if args.search:
+                raise ValueError("Use either a model ID or --search, not both")
             action = action or "info"
         if action != "deployment-templates":
             if args.template is not None or args.inspect:
@@ -109,7 +113,7 @@ def run(args: argparse.Namespace) -> None:
             if args.instances is not None or args.hours is not None:
                 raise ValueError("--instances and --hours require models <model> deployment-templates")
     match args.command, action:
-        case "models", None if args.model_id is None:
+        case "models", None if model_id is None:
             scope = f"match '{args.search}'" if args.search else "are available"
             empty = f"No models {scope} in the Hugging Face collection on Microsoft Foundry"
             emit(args, foundry.registry.models(args.search), empty=empty)
@@ -162,6 +166,9 @@ def run(args: argparse.Namespace) -> None:
             location = args.location or foundry.account.location
             empty = f"No managed compute quota in {location} for subscription {foundry.subscription_id}"
             emit(args, foundry.accounts.quota(location), ["accelerator_type", "used", "limit"], empty)
+        case "pi" | "opencode", _:
+            return launch(foundry, args.command, args.deployment, args.harness_args)
+    return None
 
 
 def parser() -> argparse.ArgumentParser:
@@ -185,10 +192,12 @@ def parser() -> argparse.ArgumentParser:
         "models",
         parents=[common],
         help="Browse the Hugging Face collection on Microsoft Foundry",
-        description="List the models, or show a model and its deployment templates, e.g. "
+        description="Run `hf msft-foundry models list` to list models, or see a model’s deployment templates with "
         "`hf msft-foundry models google/gemma-4-31B-it deployment-templates`",
     )
-    models.add_argument("model_id", nargs="?", help="Hub ID, e.g. google/gemma-4-31B-it, lists the models if omitted")
+    models.add_argument(
+        "model_id", nargs="?", help="Pass list or omit this argument to browse, or enter a Hub ID to show a model"
+    )
     models.add_argument("action", nargs="?", choices=["info", "deployment-templates"], help="Defaults to info")
     models.add_argument("--search", help="Filter the models by name, e.g. 'gemma 4'")
     models.add_argument("--version", help="Model version, defaults to the latest")
@@ -248,15 +257,32 @@ def parser() -> argparse.ArgumentParser:
     quota = commands.add_parser("quota", parents=[common], help="Show the managed compute quota")
     quota.add_argument("--location", help="Azure region, defaults to the Microsoft Foundry resource's")
 
+    for harness in HARNESSES:
+        agent = commands.add_parser(
+            harness, parents=[common], help=f"Launch {harness} with a Microsoft Foundry deployment"
+        )
+        agent.add_argument(
+            "deployment",
+            nargs="?",
+            help="Deployment name, defaults to FOUNDRY_DEPLOYMENT or the only ready deployment",
+        )
+        agent.epilog = f"Put {harness} arguments after --. Output from the harness uses its own format."
+
     return root
 
 
 def main() -> int:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     logger.setLevel(logging.INFO)
-    args = parser().parse_args()
+    arguments = sys.argv[1:]
+    harness_args: list[str] = []
+    if arguments and arguments[0] in HARNESSES and "--" in arguments:
+        separator = arguments.index("--")
+        arguments, harness_args = arguments[:separator], arguments[separator + 1 :]
+    args = parser().parse_args(arguments)
+    args.harness_args = harness_args
     try:
-        run(args)
+        return run(args) or 0
     except (FoundryError, ValueError, FileNotFoundError, ClientAuthenticationError) as error:
         message = error.message if isinstance(error, ClientAuthenticationError) else str(error)
         if isinstance(error, ClientAuthenticationError):
@@ -268,7 +294,6 @@ def main() -> int:
         return 1
     except KeyboardInterrupt:
         return 130
-    return 0
 
 
 if __name__ == "__main__":
