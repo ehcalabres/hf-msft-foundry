@@ -39,6 +39,20 @@ hf msft-foundry deploy google/gemma-4-26B-A4B-it --name my-gemma-4
 
 The CLI uses the default recipe and waits until the deployment is ready, which typically takes around 20 minutes. Use `--deployment-template 256k-nvidia-h100` to select another recipe or `--no-wait` to return immediately, and keep the generated deployment name from the command output if you omit `--name`.
 
+### Preview a deployment
+
+Use `--dry-run` to print the Azure deployment request as JSON, or
+`--print-code` to export a standalone Python script. Both commands resolve the
+model, template, and account without creating Azure resources.
+
+```bash
+hf msft-foundry deploy google/gemma-4-26B-A4B-it --name my-gemma-4 --dry-run
+hf msft-foundry deploy google/gemma-4-26B-A4B-it --name my-gemma-4 --print-code > deploy.py
+```
+
+The generated script uses `azure-identity` and `requests`. It waits for the
+deployment to succeed unless you pass `--no-wait` when exporting it.
+
 ## Use the endpoint
 
 Export the key and the base URL ending in `/openai/v1`, then use the deployment name as the model ID when calling `/chat/completions` or, for supported models and templates, `/responses`.
@@ -141,7 +155,7 @@ npx skills add huggingface/hf-msft-foundry --skill hf-msft-foundry
 | Command | Description |
 |---|---|
 | `models [list\|<model> [info\|deployment-templates]] [--search] [--version]` | List models, show one, or list its deployment templates |
-| `deploy <model> [--deployment-template] [--name] [--instances] [--version] [--no-wait]` | Deploy a model |
+| `deploy <model> [--deployment-template] [--name] [--instances] [--version] [--no-wait] [--dry-run\|--print-code]` | Deploy or preview a model |
 | `deployments {list,status,wait,scale,delete}` | Manage the deployments |
 | `accounts {list,info,keys,create}` | Manage the Microsoft Foundry resources |
 | `capacity` / `quota` | Show the available accelerators and the managed compute quota |

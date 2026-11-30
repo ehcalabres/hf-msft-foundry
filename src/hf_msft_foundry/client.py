@@ -7,9 +7,9 @@ from azure.core.credentials import TokenCredential
 
 from hf_msft_foundry.accounts import Account, Accounts
 from hf_msft_foundry.azure import ARM, AzureClient
-from hf_msft_foundry.deployments import Deployment, Deployments
+from hf_msft_foundry.deployments import Deployment, DeploymentPlan, Deployments
 from hf_msft_foundry.pricing import Prices
-from hf_msft_foundry.registry import Registry
+from hf_msft_foundry.registry import Model, Registry, Template
 
 
 class Foundry:
@@ -60,6 +60,21 @@ class Foundry:
     def prices(self) -> Prices:
         return Prices(self.azure.session)
 
+    def _resolve_deployment(self, model_id: str, template: str | None, version: str | None) -> tuple[Model, Template]:
+        model = self.registry.model(model_id, version)
+        return model, self.registry.resolve_template(model, template)
+
+    def plan_deployment(
+        self,
+        model_id: str,
+        template: str | None = None,
+        name: str | None = None,
+        instances: int = 1,
+        version: str | None = None,
+    ) -> DeploymentPlan:
+        model, selected = self._resolve_deployment(model_id, template, version)
+        return self.deployments.plan(model, selected, name, instances)
+
     def deploy(
         self,
         model_id: str,
@@ -68,7 +83,6 @@ class Foundry:
         instances: int = 1,
         version: str | None = None,
     ) -> Deployment:
-        model = self.registry.model(model_id, version)
-        selected = self.registry.resolve_template(model, template)
+        model, selected = self._resolve_deployment(model_id, template, version)
         selected.price_per_hour = self.prices.hourly(selected.accelerator_type, selected.accelerator_count, instances)
         return self.deployments.create(model, selected, name, instances)
