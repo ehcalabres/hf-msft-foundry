@@ -8,13 +8,13 @@ from typing import Any
 
 from azure.core.exceptions import ClientAuthenticationError
 
-from hf_msft_foundry import telemetry
-from hf_msft_foundry.client import Foundry
-from hf_msft_foundry.deployments import Deployment
-from hf_msft_foundry.errors import FoundryError
-from hf_msft_foundry.harnesses import HARNESSES, launch
+from hf_azure import telemetry
+from hf_azure.client import Foundry
+from hf_azure.deployments import Deployment
+from hf_azure.errors import FoundryError
+from hf_azure.harnesses import HARNESSES, launch
 
-logger = logging.getLogger("hf_msft_foundry")
+logger = logging.getLogger("hf_azure")
 
 TEMPLATE_COLUMNS = [
     "name",
@@ -25,6 +25,8 @@ TEMPLATE_COLUMNS = [
     "price_per_hour",
     "default",
 ]
+# Microsoft Foundry is the only platform for now, so its commands also work without the prefix.
+PLATFORM = "microsoft-foundry"
 DEPLOYMENT_COLUMNS = ["name", "state", "model", "template", "accelerator_type", "instances"]
 EXPORTED_PROPERTIES = ("uri", "url", "endpoint", "openai_base_url")
 
@@ -180,8 +182,9 @@ def parser() -> argparse.ArgumentParser:
     )
 
     root = argparse.ArgumentParser(
-        prog="hf msft-foundry",
+        prog="hf azure microsoft-foundry",
         description="Deploy open models from the Hugging Face collection on Microsoft Foundry",
+        epilog=f"The {PLATFORM} prefix is optional for now, e.g. `hf azure deploy` is `hf azure {PLATFORM} deploy`.",
     )
     commands = root.add_subparsers(dest="command", required=True)
 
@@ -192,8 +195,8 @@ def parser() -> argparse.ArgumentParser:
         "models",
         parents=[common],
         help="Browse the Hugging Face collection on Microsoft Foundry",
-        description="Run `hf msft-foundry models list` to list models, or see a model’s deployment templates with "
-        "`hf msft-foundry models google/gemma-4-31B-it deployment-templates`",
+        description="Run `hf azure microsoft-foundry models list` to list models, or see a model’s deployment "
+        "templates with `hf azure microsoft-foundry models google/gemma-4-31B-it deployment-templates`",
     )
     models.add_argument(
         "model_id", nargs="?", help="Pass list or omit this argument to browse, or enter a Hub ID to show a model"
@@ -266,6 +269,8 @@ def main() -> int:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     logger.setLevel(logging.INFO)
     arguments = sys.argv[1:]
+    if arguments and arguments[0] == PLATFORM:
+        arguments = arguments[1:]
     harness_args: list[str] = []
     if arguments and arguments[0] in HARNESSES and "--" in arguments:
         separator = arguments.index("--")
