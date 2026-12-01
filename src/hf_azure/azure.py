@@ -6,7 +6,7 @@ from azure.identity import DefaultAzureCredential
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from hf_msft_foundry.errors import AzureRequestError, NotFoundError
+from hf_azure.errors import AzureRequestError, NotFoundError
 
 ARM = "https://management.azure.com"
 RETRY = Retry(total=5, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504], respect_retry_after_header=True)
@@ -33,7 +33,7 @@ class AzureClient:
         if response.status_code == 404:
             raise NotFoundError(not_found or f"{url.split('?')[0]} does not exist")
         if not response.ok:
-            raise AzureRequestError(response.status_code, error_message(response))
+            raise AzureRequestError(response.status_code, error_message(response), error_code(response))
         return response.json() if response.content else {}
 
     def paginate(self, url: str, params: dict[str, str] | None = None, not_found: str | None = None) -> list[Any]:
@@ -44,6 +44,14 @@ class AzureClient:
             items.extend(data.get("value", []))
             next_url, params = data.get("nextLink"), None
         return items
+
+
+def error_code(response: requests.Response) -> str | None:
+    try:
+        code = response.json()["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return code if isinstance(code, str) else None
 
 
 def error_message(response: requests.Response) -> str:

@@ -1,7 +1,7 @@
 from pprint import pformat
 
-from hf_msft_foundry.azure import ARM
-from hf_msft_foundry.deployments import PENDING_STATES, DeploymentPlan
+from hf_azure.azure import ARM
+from hf_azure.deployments import PENDING_STATES, DeploymentPlan
 
 
 def deployment_code(plan: DeploymentPlan, *, wait: bool) -> str:

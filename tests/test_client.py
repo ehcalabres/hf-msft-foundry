@@ -11,11 +11,11 @@ from azure import identity
 from azure.core.credentials import AccessToken
 from requests.adapters import BaseAdapter
 
-from hf_msft_foundry import cli
-from hf_msft_foundry.client import Foundry
-from hf_msft_foundry.deployments import default_deployment_name
-from hf_msft_foundry.errors import AzureRequestError, DeploymentFailedError, NotFoundError
-from hf_msft_foundry.registry import to_foundry_name
+from hf_azure import cli
+from hf_azure.client import Foundry
+from hf_azure.deployments import default_deployment_name
+from hf_azure.errors import AzureRequestError, DeploymentFailedError, NotFoundError
+from hf_azure.registry import to_foundry_name
 
 SUBSCRIPTION = "00000000-0000-0000-0000-000000000000"
 ACCOUNT_ID = (
@@ -282,7 +282,7 @@ def test_model(foundry: Foundry) -> None:
 
 
 def test_unknown_model(foundry: Foundry) -> None:
-    with pytest.raises(NotFoundError, match="hf msft-foundry models --search"):
+    with pytest.raises(NotFoundError, match="hf azure microsoft-foundry models --search"):
         foundry.registry.model("org/unknown")
 
 
@@ -430,7 +430,7 @@ def test_print_code_runs_without_foundry_package(
     script = capsys.readouterr().out
 
     assert arm.created == []
-    assert "hf_msft_foundry" not in script
+    assert "hf_azure" not in script
     monkeypatch.setattr(identity, "DefaultAzureCredential", lambda **_: nullcontext(foundry.azure.credential))
     session = foundry.azure.session
     monkeypatch.setattr(requests, "Session", lambda: session)

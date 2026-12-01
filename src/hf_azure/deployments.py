@@ -4,12 +4,12 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from hf_msft_foundry.accounts import API_VERSION, Account
-from hf_msft_foundry.azure import AzureClient
-from hf_msft_foundry.errors import DeploymentFailedError, NotFoundError
-from hf_msft_foundry.registry import Model, Template, template_name
+from hf_azure.accounts import API_VERSION, Account
+from hf_azure.azure import AzureClient
+from hf_azure.errors import DeploymentFailedError, NotFoundError
+from hf_azure.registry import Model, Template, template_name
 
-logger = logging.getLogger("hf_msft_foundry")
+logger = logging.getLogger("hf_azure")
 
 SKU = "GlobalManagedCompute"
 NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]{2,64}")
@@ -45,6 +45,7 @@ class Deployment:
     template: str | None
     accelerator_type: str | None
     instances: int | None
+    registry: str | None = None
 
     @classmethod
     def from_arm(cls, item: dict[str, Any]) -> "Deployment":
@@ -58,6 +59,7 @@ class Deployment:
             template=template_name(template) if template else None,
             accelerator_type=properties.get("acceleratorType"),
             instances=(item.get("sku") or {}).get("capacity"),
+            registry=model.split("/")[3] if model.startswith("azureml://registries/") else None,
         )
 
 
@@ -136,10 +138,11 @@ class Deployments:
         )
         return self.get(name)
 
-    def delete(self, name: str) -> None:
-        self.get(name)
+    def delete(self, name: str) -> Deployment:
+        deployment = self.get(name)
         self.azure.request("DELETE", f"{self.url}/{name}", not_found=self.not_found(name), params=self.params)
         logger.info("Deleting deployment '%s'", name)
+        return deployment
 
     def wait(self, name: str, interval: int = 30) -> Deployment:
         start = time.monotonic()
